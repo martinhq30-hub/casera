@@ -1,6 +1,6 @@
 // Guarda la app en el celular para que abra sin internet.
 // Al cambiar cualquier archivo hay que subir VERSION.
-const VERSION = 'casera-1';
+const VERSION = 'casera-2';
 const ARCHIVOS = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fuentes/archivo.woff2',
   'js/app.js', 'js/calculos.js', 'js/db.js', 'js/ejemplo.js', 'iconos/icono-192.png', 'iconos/icono-512.png'];
 

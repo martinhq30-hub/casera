@@ -64,5 +64,18 @@ export function crearEjemplo(ahora) {
     ventas.push(...delDia.sort((a, b) => a.fecha - b.fecha));
   }
   ventas.forEach((v, i) => { v.id = i + 1; });
-  return { productos, ventas, movimientos: [] };
+  const pedido = (id, cliente, horas, estado, pares, extra = {}) => ({
+    id, cliente, celular: null, direccion: '', nota: '', estado, creado: ahora - 3600e3 * (5 - id),
+    para: horas === null ? null : Math.ceil(ahora / 1800e3) * 1800e3 + horas * 3600e3, ...extra,
+    lineas: pares.map(([n, cantidad]) => {
+      const p = productos[n];
+      return { producto: p.id, nombre: p.nombre, unidad: p.unidad, cantidad, precio: p.precio, costo: p.costo,
+        total: totalLinea(p.precio, cantidad) };
+    }) });
+  const pedidos = [
+    pedido(1, 'Sra. Nélida', 2, 'pendiente', [[0, 5], [2, 2], [9, 3]], { direccion: 'Calle Recoleta, puerta verde' }),
+    pedido(2, 'Comedor San Blas', 26, 'pendiente', [[6, 10], [4, 3]], { nota: 'Papa mediana' }),
+    pedido(3, 'Wilber', 1, 'listo', [[11, 4], [10, 6]]),
+  ];
+  return { productos, ventas, movimientos: [], pedidos };
 }

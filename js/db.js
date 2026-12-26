@@ -1,17 +1,21 @@
 // Base de datos en el celular (IndexedDB).
 // Cada operación que toca el stock usa una sola transacción: o se guarda todo o nada.
-import { redondear } from './calculos.js';
+import { abierto, redondear } from './calculos.js';
 
-const TABLAS = ['productos', 'ventas', 'movimientos'];
+const TABLAS = ['productos', 'ventas', 'movimientos', 'pedidos'];
 let conexion;
 
 function abrir() {
   conexion ??= new Promise((ok, mal) => {
-    const pedido = indexedDB.open('casera', 1);
+    const pedido = indexedDB.open('casera', 2);
     pedido.onupgradeneeded = () => {
-      for (const t of TABLAS) pedido.result.createObjectStore(t, { keyPath: 'id', autoIncrement: true });
+      // Solo crea lo que falta: quien ya usaba la app conserva sus datos
+      for (const t of TABLAS) if (!pedido.result.objectStoreNames.contains(t)) pedido.result.createObjectStore(t, { keyPath: 'id', autoIncrement: true });
     };
-    pedido.onsuccess = () => ok(pedido.result);
+    pedido.onsuccess = () => {
+      pedido.result.onversionchange = () => pedido.result.close(); // deja actualizar a otra ventana
+      ok(pedido.result);
+    };
     pedido.onerror = () => mal(pedido.error);
   });
   return conexion;
@@ -41,8 +45,8 @@ async function transaccion(tablas, modo, trabajo) {
 }
 
 export const leerTodo = () => transaccion(TABLAS, 'readonly', async (tabla) => {
-  const [productos, ventas, movimientos] = await Promise.all(TABLAS.map((t) => esperar(tabla(t).getAll())));
-  return { productos, ventas, movimientos };
+  const [productos, ventas, movimientos, pedidos] = await Promise.all(TABLAS.map((t) => esperar(tabla(t).getAll())));
+  return { productos, ventas, movimientos, pedidos };
 });
 
 async function moverStock(tabla, id, cantidad) {
@@ -91,16 +95,46 @@ export const vender = (lineas, medio) =>
     return esperar(tabla('ventas').add({ fecha: Date.now(), medio, lineas, anulada: false }));
   });
 
-export const anular = (id) => transaccion(['productos', 'ventas'], 'readwrite', async (tabla) => {
+export const guardarPedido = (datos) => transaccion(['pedidos'], 'readwrite', (tabla) =>
+  esperar(tabla('pedidos').add({ ...datos, estado: 'pendiente', creado: Date.now() })));
+
+/** Cambia un pedido que sigue abierto. */
+export const cambiarPedido = (id, cambios) => transaccion(['pedidos'], 'readwrite', async (tabla) => {
+  const p = await esperar(tabla('pedidos').get(id));
+  if (!p || !abierto(p)) return;
+  await esperar(tabla('pedidos').put({ ...p, ...cambios, id }));
+});
+
+/** Entregar convierte el pedido en venta: recién aquí baja el stock. */
+export const entregarPedido = (id, medio) =>
+  transaccion(['productos', 'ventas', 'pedidos'], 'readwrite', async (tabla) => {
+    const pedido = await esperar(tabla('pedidos').get(id));
+    if (!pedido || !abierto(pedido)) return null; // tocar dos veces no cobra dos veces
+    const lineas = [];
+    for (const l of pedido.lineas) {
+      await moverStock(tabla, l.producto, -l.cantidad);
+      // El precio es el acordado; el costo, el de hoy
+      const { costo } = await esperar(tabla('productos').get(l.producto));
+      lineas.push({ ...l, costo });
+    }
+    await esperar(tabla('pedidos').put({ ...pedido, estado: 'entregado' }));
+    return esperar(tabla('ventas').add({ fecha: Date.now(), medio, lineas, anulada: false, pedido: id }));
+  });
+
+export const anular = (id) => transaccion(['productos', 'ventas', 'pedidos'], 'readwrite', async (tabla) => {
   const venta = await esperar(tabla('ventas').get(id));
   if (!venta || venta.anulada) return; // tocar dos veces no devuelve el stock dos veces
   for (const l of venta.lineas) await moverStock(tabla, l.producto, l.cantidad);
   await esperar(tabla('ventas').put({ ...venta, anulada: true }));
+  if (venta.pedido) { // si venía de un pedido, vuelve a quedar por entregar
+    const pedido = await esperar(tabla('pedidos').get(venta.pedido));
+    if (pedido) await esperar(tabla('pedidos').put({ ...pedido, estado: 'listo' }));
+  }
 });
 
 export const reemplazarTodo = (datos) => transaccion(TABLAS, 'readwrite', async (tabla) => {
   for (const t of TABLAS) {
     await esperar(tabla(t).clear());
-    for (const fila of datos[t]) await esperar(tabla(t).add(fila));
+    for (const fila of datos[t] ?? []) await esperar(tabla(t).add(fila));
   }
 });

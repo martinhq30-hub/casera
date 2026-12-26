@@ -1,13 +1,14 @@
 import * as db from './db.js';
-import { DIA, DIAS_PROMEDIO, MEDIOS, aCentimos, aNumero, cantidadesVendidas, estadoStock, inicioPeriodo,
+import { DIA, DIAS_PROMEDIO, MEDIOS, aCentimos, aNumero, abierto, cantidadesApartadas, cantidadesVendidas, celular, estadoStock,
+  inicioDelDia, inicioPeriodo, ordenarPedidos,
   redondear, resumen, soles, totalCarrito, totalLinea, validarCopia, ventasACsv } from './calculos.js';
 import { crearEjemplo } from './ejemplo.js';
 
 const $ = (selector) => document.querySelector(selector);
 const esc = (texto) => String(texto).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const TITULOS = { vender: 'Vender', stock: 'Stock', comprar: 'Qué comprar', cuentas: 'Cuentas' };
+const TITULOS = { vender: 'Vender', pedidos: 'Pedidos', stock: 'Stock', comprar: 'Qué comprar', cuentas: 'Cuentas' };
 
-const app = { datos: { productos: [], ventas: [], movimientos: [] }, vista: 'vender', busca: '', dias: 1, estados: new Map(), vendidos: new Map() };
+const app = { datos: { productos: [], ventas: [], movimientos: [], pedidos: [] }, vista: 'vender', busca: '', dias: 1, estados: new Map(), vendidos: new Map(), apartados: new Map() };
 const carrito = new Map(); // id del producto -> línea de venta
 
 // ---------- Ayudas ----------
@@ -21,7 +22,8 @@ async function cargar() {
   app.datos = await db.leerTodo();
   const ahora = Date.now();
   app.vendidos = cantidadesVendidas(app.datos.ventas, ahora - DIAS_PROMEDIO * DIA);
-  app.estados = new Map(app.datos.productos.map((p) => [p.id, estadoStock(p, app.vendidos.get(p.id) ?? 0, ahora)]));
+  app.apartados = cantidadesApartadas(app.datos.pedidos);
+  app.estados = new Map(app.datos.productos.map((p) => [p.id, estadoStock(p, app.vendidos.get(p.id) ?? 0, ahora, app.apartados.get(p.id) ?? 0)]));
   pintar();
 }
 
@@ -54,8 +56,11 @@ function pintar() {
   for (const b of document.querySelectorAll('nav button')) {
     if (b.dataset.v === app.vista) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
+  const porEntregar = app.datos.pedidos.filter(abierto).length;
+  $('#n-pedidos').hidden = !porEntregar;
+  $('#n-pedidos').textContent = porEntregar;
   const demo = esDemo() ? '<div class="demo"><span>Datos de ejemplo</span><button data-a="borrar-demo">Empezar con lo mío</button></div>' : '';
-  $('#vista').innerHTML = demo + ({ vender: verVender, stock: verStock, comprar: verComprar, cuentas: verCuentas })[app.vista]();
+  $('#vista').innerHTML = demo + ({ vender: verVender, pedidos: verPedidos, stock: verStock, comprar: verComprar, cuentas: verCuentas })[app.vista]();
   pintarLista();
   pintarCaja();
 }
@@ -95,7 +100,7 @@ function pintarLista() {
 function marca(p) {
   const { estado } = app.estados.get(p.id);
   if (p.stock < 0) return '<br><small class="marca agotado">Revisa el conteo</small>';
-  if (estado === 'agotado') return '<br><small class="marca agotado">Agotado</small>';
+  if (estado === 'agotado') return `<br><small class="marca agotado">${p.stock > 0 ? 'Todo apartado' : 'Agotado'}</small>`;
   if (estado === 'poco') return '<br><small class="marca">Se acaba</small>';
   return '';
 }
@@ -106,7 +111,7 @@ function etiqueta(p) {
   return `<li><button class="etiqueta ${estado}" data-a="tocar" data-id="${p.id}">
     <span class="nombre">${esc(p.nombre)}</span>
     <span class="precio">${soles(p.precio)}${p.unidad === 'kg' ? ' <small>/kg</small>' : ''}</span>
-    <span class="queda">${p.stock > 0 ? `Quedan ${cantidad(p.stock, p.unidad)}` : 'Agotado'}</span>
+    <span class="queda">${p.stock <= 0 ? 'Agotado' : estado === 'agotado' ? 'Todo apartado' : `Quedan ${cantidad(p.stock - (app.apartados.get(p.id) ?? 0), p.unidad)}`}</span>
     ${lleva ? `<span class="lleva" aria-label="En la venta: ${cantidad(lleva.cantidad, p.unidad)}">${redondear(lleva.cantidad)}</span>` : ''}</button></li>`;
 }
 
@@ -136,10 +141,40 @@ function verComprar() {
   let html = '<div class="hojaancha">';
   if (!agotado.length && !poco.length) html += '<h2>Nada por acabarse</h2><p class="nota">Cuando a un producto le quede para menos de 3 días, saldrá aquí.</p>';
   else html += '<p class="nota">La cantidad sugerida cubre una semana, según lo que vendiste en los últimos 30 días.</p><button class="boton ancho" data-a="enviar-lista">Compartir lista de compras</button>';
-  if (agotado.length) html += `<h2>Agotados</h2>${filas(agotado, () => 'Ya no queda')}`;
-  if (poco.length) html += `<h2>Se están acabando</h2>${filas(poco, (p, e) => `Quedan ${cantidad(p.stock, p.unidad)}${alcanza(e)}`)}`;
+  if (agotado.length) html += `<h2>Agotados</h2>${filas(agotado, (p) => (p.stock > 0 ? `Los ${cantidad(p.stock, p.unidad)} están en pedidos` : 'Ya no queda'))}`;
+  if (poco.length) html += `<h2>Se están acabando</h2>${filas(poco, (p, e) => `Quedan ${cantidad(p.stock - (app.apartados.get(p.id) ?? 0), p.unidad)}${alcanza(e)}`)}`;
   if (quieto.length) html += `<h2>Casi no se venden</h2><p class="nota">Tienes plata parada aquí. Piensa en bajar el precio o no volver a pedirlos.</p>${filas(quieto, (p) => `Quedan ${cantidad(p.stock, p.unidad)}${p.costo ? `, ${soles(totalLinea(p.costo, p.stock))} invertidos` : ''}`)}`;
   return `${html}</div>`;
+}
+
+const TOTAL = (pedido) => soles(totalCarrito(pedido.lineas));
+
+function cuando(ms) {
+  const dias = Math.round((inicioDelDia(ms) - inicioDelDia(Date.now())) / DIA);
+  const hora = new Intl.DateTimeFormat('es-PE', { timeStyle: 'short' }).format(ms);
+  if (dias === 0) return `Hoy, ${hora}`;
+  if (dias === 1) return `Mañana, ${hora}`;
+  return `${new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeric', month: 'short' }).format(ms)}, ${hora}`;
+}
+
+function verPedidos() {
+  const todos = app.datos.pedidos;
+  if (!todos.length) {
+    return `<div class="vacio"><h2>Anota lo que te encargan</h2><p>Junta los productos en Vender, toca Cobrar y elige «Guardar como pedido». Aquí los verás ordenados por hora de entrega.</p>
+      <button class="boton" data-a="ir" data-v="vender">Armar un pedido</button></div>`;
+  }
+  const filas = (lista) => `<ul class="lista">${lista.map((p) => `<li><button class="fila" data-a="pedido" data-id="${p.id}">
+    <span><b>${esc(p.cliente)}</b><br><small>${p.para === null ? 'Sin hora' : cuando(p.para)}${p.direccion ? ', a domicilio' : ''}</small>
+      ${abierto(p) && p.para !== null && p.para < Date.now() ? '<br><small class="marca agotado">Atrasado</small>' : ''}${p.estado === 'cancelado' ? '<br><small>Cancelado</small>' : ''}</span>
+    <span class="dato">${TOTAL(p)}<br><small>${p.lineas.length === 1 ? '1 producto' : `${p.lineas.length} productos`}</small></span></button></li>`).join('')}</ul>`;
+  const grupo = (estado) => ordenarPedidos(todos.filter((p) => p.estado === estado));
+  const [pendiente, listo] = ['pendiente', 'listo'].map(grupo);
+  const cerrados = todos.filter((p) => !abierto(p)).sort((a, b) => b.id - a.id).slice(0, 20);
+  return `<div class="hojaancha">
+    ${!pendiente.length && !listo.length ? '<h2>No tienes pedidos por entregar</h2>' : ''}
+    ${pendiente.length ? `<h2>Por preparar</h2>${filas(pendiente)}` : ''}
+    ${listo.length ? `<h2>Listos para entregar</h2>${filas(listo)}` : ''}
+    ${cerrados.length ? `<h2>Ya cerrados</h2>${filas(cerrados)}` : ''}</div>`;
 }
 
 function verCuentas() {
@@ -216,7 +251,8 @@ function hojaCobro() {
     ${faltan.length ? `<p class="nota">Según tu stock no alcanza: ${faltan.map((l) => esc(l.nombre)).join(', ')}. Puedes vender igual y corregir el conteo después.</p>` : ''}
     <form data-f="cobrar" novalidate><div class="campo"><span class="rotulo">Paga con</span>${opciones('medio', MEDIOS.map((m) => [m, m]), medio)}</div>
     <div class="campo" id="campo-pago"><label for="f-pago">Te da (S/)</label><input id="f-pago" name="pago" inputmode="decimal" autocomplete="off" value="${esc(pago)}"><p class="vuelto" role="status"></p></div>
-    ${error}<button class="boton ancho">Cobrar ${soles(totalCarrito(lineas))}</button></form>`);
+    ${error}<button class="boton ancho">Cobrar ${soles(totalCarrito(lineas))}</button></form>
+    <button class="boton claro ancho" data-a="nuevo-pedido">Guardar como pedido</button>`);
   pintarVuelto();
 }
 
@@ -226,6 +262,39 @@ function pintarVuelto() {
   const da = aCentimos($('#f-pago').value);
   const resto = da === null ? null : da - totalCarrito([...carrito.values()]);
   $('.vuelto').textContent = resto === null ? '' : resto >= 0 ? `Vuelto: ${soles(resto)}` : `Faltan ${soles(-resto)}`;
+}
+
+const paraCampo = (ms) => { // datetime-local espera la hora del celular, no la universal
+  if (ms === null || ms === undefined) return '';
+  const d = new Date(ms);
+  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+const camposPedido = (p) => `${campo('cliente', 'Nombre del cliente', { valor: p?.cliente ?? '', extra: 'maxlength="60" autocapitalize="words"' })}
+  ${campo('para', 'Para cuándo', { valor: paraCampo(p?.para), ayuda: 'Opcional', extra: 'type="datetime-local"' })}
+  ${campo('celular', 'Celular', { valor: p?.celular?.slice(2) ?? '', ayuda: 'Opcional, para avisarle por WhatsApp', extra: 'type="tel"' })}
+  ${campo('direccion', 'Dirección', { valor: p?.direccion ?? '', ayuda: 'Solo si se lo llevas', extra: 'maxlength="120"' })}
+  ${campo('nota', 'Nota', { valor: p?.nota ?? '', ayuda: 'Opcional', extra: 'maxlength="200"' })}`;
+
+function hojaNuevoPedido() {
+  abrirHoja('Guardar pedido', `<p>${carrito.size === 1 ? '1 producto' : `${carrito.size} productos`} por <b>${soles(totalCarrito([...carrito.values()]))}</b>. Se cobra al entregar.</p>
+    <form data-f="guardar-pedido" novalidate>${camposPedido()}${error}<button class="boton ancho">Guardar pedido</button></form>`);
+  $('#f-cliente').focus();
+}
+
+function hojaPedido(id) {
+  const p = app.datos.pedidos.find((x) => x.id === id);
+  const faltan = abierto(p) ? p.lineas.filter((l) => l.cantidad > producto(l.producto).stock) : [];
+  const saludo = `Hola, ${p.cliente}. Tu pedido está listo. Son ${TOTAL(p)}.`;
+  abrirHoja(p.cliente, `<div class="datos"><p>${p.para === null ? 'Sin hora de entrega' : cuando(p.para)}</p>${p.direccion ? `<p>Llevar a: ${esc(p.direccion)}</p>` : ''}${p.nota ? `<p>Nota: ${esc(p.nota)}</p>` : ''}</div>
+    <ul class="lineas">${p.lineas.map((l) => `<li><span>${cantidad(l.cantidad, l.unidad)} de <b>${esc(l.nombre)}</b></span><span class="monto">${soles(l.total)}</span></li>`).join('')}</ul>
+    ${faltan.length ? `<p class="nota">Te falta stock para: ${faltan.map((l) => esc(l.nombre)).join(', ')}.</p>` : ''}
+    ${!abierto(p) ? `<p>${p.estado === 'entregado' ? 'Entregado' : 'Cancelado'}. Total: <b>${TOTAL(p)}</b></p>` : `
+    ${p.estado === 'pendiente' ? `<button class="boton ancho" data-a="listo" data-id="${id}">Ya está listo</button>` : ''}
+    ${p.estado === 'listo' && p.celular ? `<a class="boton claro" href="https://wa.me/${p.celular}?text=${encodeURIComponent(saludo)}" target="_blank" rel="noopener">Avisar por WhatsApp</a>` : ''}
+    <form data-f="entregar" data-id="${id}"><div class="campo"><span class="rotulo">Paga con</span>${opciones('medio', MEDIOS.map((m) => [m, m]), MEDIOS[0])}</div>
+      <button class="boton ancho ${p.estado === 'pendiente' ? 'claro' : ''}">Entregar y cobrar ${TOTAL(p)}</button></form>
+    <div><details class="mas"><summary>Cambiar datos del pedido</summary><form data-f="editar-pedido" data-id="${id}" novalidate>${camposPedido(p)}${error}<button class="boton ancho">Guardar cambios</button></form></details>
+    <details class="mas"><summary>Cancelar pedido</summary><form data-f="cancelar-pedido" data-id="${id}"><p>Los productos dejan de estar apartados.</p><button class="boton peligro ancho">Cancelar pedido</button></form></details></div>`}`);
 }
 
 function confirmar(titulo, texto, boton, accion) {
@@ -266,6 +335,9 @@ const acciones = {
   menos: ({ id }) => { sumar(Number(id), -1); hojaCobro(); refrescarVenta(); $(`#hoja [data-a=menos][data-id="${id}"]`)?.focus(); },
   quitar: ({ id }) => { carrito.delete(Number(id)); hojaCobro(); refrescarVenta(); },
   cobrar: hojaCobro,
+  'nuevo-pedido': hojaNuevoPedido,
+  pedido: ({ id }) => hojaPedido(Number(id)),
+  listo: async ({ id }) => { await db.cambiarPedido(Number(id), { estado: 'listo' }); await cargar(); hojaPedido(Number(id)); },
   periodo: ({ d }) => { app.dias = Number(d); pintar(); $(`[data-a=periodo][data-d="${d}"]`).focus(); },
   deshacer: async ({ id }) => { await db.anular(Number(id)); await cargar(); avisar('Venta anulada. El stock volvió al estante.'); },
   anular: ({ id }) => confirmar('¿Anular esta venta?', 'Los productos vuelven al stock y la venta deja de contar en tus cuentas. Queda en la lista como anulada.', 'Anular venta', () => acciones.deshacer({ id })),
@@ -289,7 +361,7 @@ const acciones = {
     } else { await navigator.clipboard.writeText(texto); avisar('Lista copiada. Pégala en WhatsApp.'); }
   },
   copia: async () => {
-    descargar(`casera-copia-${hoyTexto()}.json`, JSON.stringify({ app: 'casera', version: 1, ...await db.leerTodo() }), 'application/json');
+    descargar(`casera-copia-${hoyTexto()}.json`, JSON.stringify({ app: 'casera', version: 2, ...await db.leerTodo() }), 'application/json');
     localStorage.setItem('copia', Date.now());
     pintar();
     avisar('Copia descargada. Mándatela por WhatsApp o correo.');
@@ -322,7 +394,31 @@ function leerProducto(form) {
     minimo: leer(form, 'minimo', aNumero, 'El aviso debe ser un número, por ejemplo 5.', { opcional: true }) };
 }
 
+function leerPedido(form) {
+  const e = form.elements;
+  const texto = (nombre) => e[nombre].value.trim();
+  leer(form, 'cliente', () => (texto('cliente') ? 1 : null), 'Escribe el nombre del cliente.');
+  const para = leer(form, 'para', (t) => { const ms = new Date(t).getTime(); return Number.isFinite(ms) ? ms : null; }, 'Revisa la fecha y la hora.', { opcional: true });
+  if (e.para.validity.badInput) { e.para.focus(); throw Object.assign(new Error('Completa la fecha y la hora, o déjalas vacías.'), { deUsuario: true }); }
+  return { cliente: texto('cliente'), para, direccion: texto('direccion'), nota: texto('nota'),
+    celular: leer(form, 'celular', celular, 'El celular debe tener 9 dígitos y empezar con 9.', { opcional: true }) };
+}
+
 const formularios = {
+  'guardar-pedido': async (f) => {
+    await db.guardarPedido({ ...leerPedido(f), lineas: [...carrito.values()] });
+    carrito.clear();
+    app.busca = '';
+    app.vista = 'pedidos';
+    cerrarHoja(); await cargar(); avisar('Pedido guardado.');
+  },
+  'editar-pedido': async (f, id) => { await db.cambiarPedido(id, leerPedido(f)); cerrarHoja(); await cargar(); avisar('Cambios guardados.'); },
+  'cancelar-pedido': async (f, id) => { await db.cambiarPedido(id, { estado: 'cancelado' }); cerrarHoja(); await cargar(); avisar('Pedido cancelado.'); },
+  entregar: async (f, id) => {
+    const venta = await db.entregarPedido(id, f.elements.medio.value);
+    cerrarHoja(); await cargar();
+    if (venta) avisar('Pedido entregado y cobrado.', { a: 'deshacer', id: venta, texto: 'Deshacer' });
+  },
   nuevo: async (f) => {
     const datos = leerProducto(f);
     await db.crearProducto(datos, redondear(leer(f, 'stock', aNumero, 'Pon cuánto tienes. Si no hay, escribe 0.')));
@@ -414,7 +510,7 @@ $('#archivo').addEventListener('change', async (e) => {
     avisar(fallo instanceof SyntaxError ? 'Ese archivo no es una copia de Casera.' : fallo.message);
     return;
   }
-  confirmar('¿Recuperar esta copia?', `Trae ${copia.productos.length} productos y ${copia.ventas.length} ventas. Reemplaza todo lo que hay ahora en este celular.`, 'Reemplazar mis datos', async () => {
+  confirmar('¿Recuperar esta copia?', `Trae ${copia.productos.length} productos, ${copia.ventas.length} ventas y ${copia.pedidos.length} pedidos. Reemplaza todo lo que hay ahora en este celular.`, 'Reemplazar mis datos', async () => {
     await db.reemplazarTodo(copia);
     localStorage.removeItem('demo');
     carrito.clear();

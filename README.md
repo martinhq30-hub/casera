@@ -5,6 +5,7 @@ App web para que una bodega anote sus ventas, controle el stock y sepa qué comp
 <p>
   <img src="docs/vender.png" width="200" alt="Productos como etiquetas de precio en un estante">
   <img src="docs/cobrar.png" width="200" alt="Cobro con cálculo de vuelto">
+  <img src="docs/pedidos.png" width="200" alt="Pedidos de clientes ordenados por hora de entrega">
   <img src="docs/comprar.png" width="200" alt="Productos agotados y cantidad sugerida de compra">
   <img src="docs/cuentas.png" width="200" alt="Ventas, costo y ganancia de la semana">
 </p>
@@ -14,6 +15,7 @@ Los datos de las capturas son inventados.
 ## Qué hace
 
 - **Vender:** tocas el producto y se suma. Los que van por kilo se venden por peso o por monto ("dos soles de papa"). En efectivo calcula el vuelto.
+- **Pedidos:** guarda los encargos con cliente, hora y dirección, ordenados por entrega. Lo pedido queda apartado y el stock baja al entregar y cobrar.
 - **Stock:** registra la mercadería que llega y corrige el conteo cuando no cuadra.
 - **Comprar:** avisa qué está agotado o alcanza para menos de 3 días, y cuánto pedir para una semana.
 - **Cuentas:** muestra lo vendido, lo que costó y lo que quedó. Una venta equivocada se anula y el stock regresa.

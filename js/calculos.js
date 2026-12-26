@@ -70,23 +70,49 @@ export function cantidadesVendidas(ventas, desde) {
   return mapa;
 }
 
+export const abierto = (pedido) => pedido.estado === 'pendiente' || pedido.estado === 'listo';
+
+/** Lo que ya está prometido en pedidos sin entregar, por producto. */
+export function cantidadesApartadas(pedidos) {
+  const mapa = new Map();
+  for (const p of pedidos) {
+    if (!abierto(p)) continue;
+    for (const l of p.lineas) mapa.set(l.producto, redondear((mapa.get(l.producto) ?? 0) + l.cantidad));
+  }
+  return mapa;
+}
+
+/** Primero lo que se entrega antes; los pedidos sin hora van al final, por orden de llegada. */
+export const ordenarPedidos = (pedidos) => [...pedidos].sort((a, b) =>
+  (a.para ?? Number.MAX_SAFE_INTEGER) - (b.para ?? Number.MAX_SAFE_INTEGER) || a.creado - b.creado);
+
+/** "983 000 111" -> "51983000111", como lo pide WhatsApp. null si no es un celular peruano. */
+export function celular(texto) {
+  const n = String(texto ?? '').replace(/[\s\-()+]/g, '');
+  if (/^9\d{8}$/.test(n)) return `51${n}`;
+  return /^519\d{8}$/.test(n) ? n : null;
+}
+
 /** Decide cómo está el stock de un producto y cuánto convendría comprar. */
-export function estadoStock(producto, vendido, ahora) {
+export function estadoStock(producto, vendido, ahora, apartado = 0) {
+  const libre = redondear(producto.stock - apartado); // lo prometido ya no se puede vender
   const dias = Math.min(DIAS_PROMEDIO, Math.max(1, (ahora - producto.creado) / DIA));
   const promedio = vendido / dias;
   const hayHistorial = dias >= DIAS_MINIMOS;
-  const cobertura = promedio > 0 ? Math.max(0, producto.stock) / promedio : null;
+  const cobertura = promedio > 0 ? Math.max(0, libre) / promedio : null;
 
   let estado = 'bien';
-  if (producto.stock <= 0) estado = 'agotado';
-  else if (producto.minimo !== null && producto.stock <= producto.minimo) estado = 'poco';
+  if (libre <= 0) estado = 'agotado';
+  else if (producto.minimo !== null && libre <= producto.minimo) estado = 'poco';
   else if (hayHistorial && cobertura !== null && cobertura < DIAS_AVISO) estado = 'poco';
   else if (dias >= DIAS_PROMEDIO && (cobertura === null || cobertura > DIAS_QUIETO)) estado = 'quieto';
 
   let comprar = null;
   if ((estado === 'agotado' || estado === 'poco') && hayHistorial && promedio > 0) {
-    comprar = Math.max(1, Math.ceil(promedio * DIAS_COMPRA - Math.max(0, producto.stock)));
-  }
+    // Si se prometió más de lo que hay, también se compra lo que falta para cumplir
+    const falta = apartado > 0 ? libre : Math.max(0, libre);
+    comprar = Math.max(1, Math.ceil(promedio * DIAS_COMPRA - falta));
+  } else if (libre < 0 && apartado > 0) comprar = Math.ceil(-libre);
   return { estado, cobertura, comprar };
 }
 
@@ -116,8 +142,10 @@ export const MEDIOS = ['Efectivo', 'Yape o Plin', 'Tarjeta'];
 /** Revisa una copia antes de reemplazar los datos. Lanza un error si no sirve. */
 export function validarCopia(copia) {
   const falla = (que) => { throw new Error(`La copia está dañada: ${que}.`); };
-  if (copia?.app !== 'casera' || copia.version !== 1) throw new Error('Ese archivo no es una copia de Casera.');
-  for (const t of ['productos', 'ventas', 'movimientos']) if (!Array.isArray(copia[t])) falla(`faltan los ${t}`);
+  if (copia?.app !== 'casera' || ![1, 2].includes(copia.version)) throw new Error('Ese archivo no es una copia de Casera.');
+  // Las copias de la versión 1 son de antes de los pedidos
+  if (copia.version === 1) copia = { ...copia, pedidos: [] };
+  for (const t of ['productos', 'ventas', 'movimientos', 'pedidos']) if (!Array.isArray(copia[t])) falla(`faltan los ${t}`);
   const num = Number.isFinite;
   const entero = (n) => Number.isInteger(n) && n >= 0;
   const id = (n) => Number.isInteger(n) && n > 0;
@@ -128,19 +156,23 @@ export function validarCopia(copia) {
       || !(p.minimo === null || num(p.minimo)) || !num(p.creado) || typeof p.activo !== 'boolean') falla('hay un producto incompleto');
   }
   const conocidos = new Set(copia.productos.map((p) => p.id));
+  const lineasBuenas = (lineas) => Array.isArray(lineas) && lineas.length > 0 && lineas.every((l) =>
+    conocidos.has(l?.producto) && typeof l.nombre === 'string' && ['und', 'kg'].includes(l.unidad)
+    && num(l.cantidad) && l.cantidad > 0 && entero(l.precio) && entero(l.total)
+    && (l.costo === null || entero(l.costo)));
   for (const v of copia.ventas) {
     if (!id(v?.id) || !num(v.fecha) || !MEDIOS.includes(v.medio) || typeof v.anulada !== 'boolean'
-      || !Array.isArray(v.lineas) || !v.lineas.length) falla('hay una venta incompleta');
-    for (const l of v.lineas) {
-      if (!conocidos.has(l?.producto) || typeof l.nombre !== 'string' || !['und', 'kg'].includes(l.unidad)
-        || !num(l.cantidad) || l.cantidad <= 0 || !entero(l.precio) || !entero(l.total)
-        || !(l.costo === null || entero(l.costo))) falla('hay una venta incompleta');
-    }
+      || !lineasBuenas(v.lineas)) falla('hay una venta incompleta');
+  }
+  for (const p of copia.pedidos) {
+    if (!id(p?.id) || !['pendiente', 'listo', 'entregado', 'cancelado'].includes(p.estado) || !num(p.creado)
+      || !(p.para === null || num(p.para)) || !['cliente', 'direccion', 'nota'].every((c) => typeof p[c] === 'string')
+      || !(p.celular === null || celular(p.celular)) || !lineasBuenas(p.lineas)) falla('hay un pedido incompleto');
   }
   for (const m of copia.movimientos) {
     if (!id(m?.id) || !conocidos.has(m.producto) || !num(m.fecha) || !num(m.cantidad)
       || !['entrada', 'conteo'].includes(m.tipo)) falla('hay un movimiento incompleto');
   }
-  if (![copia.productos, copia.ventas, copia.movimientos].every(unicos)) falla('hay registros repetidos');
+  if (![copia.productos, copia.ventas, copia.movimientos, copia.pedidos].every(unicos)) falla('hay registros repetidos');
   return copia;
 }

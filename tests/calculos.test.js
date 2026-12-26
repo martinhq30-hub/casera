@@ -75,7 +75,7 @@ test('el CSV protege nombres raros y omite anuladas', () => {
 test('el ejemplo es repetible, válido y muestra todos los estados', () => {
   const datos = crearEjemplo(AHORA);
   assert.deepEqual(datos, crearEjemplo(AHORA));
-  c.validarCopia({ app: 'casera', version: 1, ...datos });
+  c.validarCopia({ app: 'casera', version: 2, ...datos });
   assert.ok(datos.ventas.every((v) => v.fecha <= AHORA));
   const vendidos = c.cantidadesVendidas(datos.ventas, AHORA - 30 * c.DIA);
   const estados = new Set(datos.productos.map((p) => c.estadoStock(p, vendidos.get(p.id) ?? 0, AHORA).estado));
@@ -85,6 +85,42 @@ test('el ejemplo es repetible, válido y muestra todos los estados', () => {
 test('el ejemplo sirve también a medianoche', () => {
   const medianoche = new Date(2026, 11, 25, 0, 0, 1).getTime();
   assert.ok(crearEjemplo(medianoche).ventas.every((v) => v.fecha <= medianoche));
+});
+
+const pedido = (cambios = {}) => ({ id: 1, cliente: 'Ana', celular: null, direccion: '', nota: '', para: null,
+  estado: 'pendiente', creado: AHORA, lineas: [linea()], ...cambios });
+
+test('los pedidos se ordenan por hora de entrega y sin hora van al final', () => {
+  const lista = [pedido({ id: 1 }), pedido({ id: 2, para: AHORA + 9 }), pedido({ id: 3, para: AHORA + 1 }),
+    pedido({ id: 4, creado: AHORA - 5 })];
+  assert.deepEqual(c.ordenarPedidos(lista).map((p) => p.id), [3, 2, 4, 1]);
+});
+
+test('solo los pedidos abiertos apartan stock', () => {
+  const m = c.cantidadesApartadas(['pendiente', 'listo', 'entregado', 'cancelado'].map((estado) => pedido({ estado })));
+  assert.equal(m.get(1), 4);
+});
+
+test('lo apartado cuenta para avisar y para comprar', () => {
+  assert.equal(c.estadoStock(producto(), 30, AHORA, 8).estado, 'poco');
+  assert.equal(c.estadoStock(producto(), 30, AHORA, 10).estado, 'agotado');
+  assert.equal(c.estadoStock(producto(), 30, AHORA, 12).comprar, 9); // 7 de la semana + 2 prometidos que faltan
+  assert.equal(c.estadoStock(producto(), 0, AHORA, 12).comprar, 2);
+});
+
+test('celulares peruanos', () => {
+  assert.equal(c.celular('987 000 111'), '51987000111');
+  assert.equal(c.celular('+51 987-000-111'), '51987000111');
+  for (const malo of ['12345', '084 240000', '9870001112', '']) assert.equal(c.celular(malo), null);
+});
+
+test('acepta copias antiguas sin pedidos', () => {
+  const vieja = { app: 'casera', version: 1, productos: [producto()], ventas: [venta()], movimientos: [] };
+  assert.deepEqual(c.validarCopia(vieja).pedidos, []);
+  const nueva = { ...vieja, version: 2 };
+  assert.throws(() => c.validarCopia(nueva));
+  assert.ok(c.validarCopia({ ...nueva, pedidos: [pedido()] }));
+  assert.throws(() => c.validarCopia({ ...nueva, pedidos: [pedido({ estado: 'otro' })] }));
 });
 
 test('rechaza copias dañadas', () => {

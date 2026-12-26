@@ -34,11 +34,12 @@ header .boton { background: #fff; color: var(--riel); min-height: 2.75rem; }
 main { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
 .hojaancha { max-width: 44rem; margin: 0 auto; padding: 1rem; }
 
-nav { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--papel); border-top: 1px solid var(--linea); padding-bottom: env(safe-area-inset-bottom); }
+nav { display: grid; grid-template-columns: repeat(5, 1fr); background: var(--papel); border-top: 1px solid var(--linea); padding-bottom: env(safe-area-inset-bottom); }
 nav button { min-height: 3.75rem; display: grid; place-items: center; align-content: center; gap: .2rem; font-size: .8rem; font-weight: 550; color: var(--tenue); position: relative; }
 nav svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 nav button[aria-current] { color: var(--riel); font-weight: 750; }
 nav button[aria-current]::before { content: ''; position: absolute; top: -1px; inset-inline: 18%; height: 4px; background: var(--riel); }
+#n-pedidos { position: absolute; top: .3rem; left: calc(50% + .5rem); min-width: 1.35rem; padding: 0 .3rem; border-radius: 3px; background: var(--aviso); color: var(--tinta); font-weight: 750; line-height: 1.35rem; }
 nav button:active { background: var(--pared); }
 
 .buscar { position: sticky; top: 0; z-index: 2; background: var(--pared); padding: .75rem 1rem; }
@@ -146,6 +147,8 @@ input[aria-invalid=true] { border-color: var(--falta) !important; }
 .pasos button { min-width: 2.75rem; min-height: 2.75rem; border: 1.5px solid var(--linea); border-radius: 4px; font-weight: 700; font-size: 1.15rem; padding: 0 .6rem; }
 .pasos button:active { background: var(--pared); }
 .pasos output { min-width: 2.75rem; text-align: center; font-weight: 700; }
+.datos { display: grid; gap: .3rem; }
+a.boton { display: grid; place-items: center; text-align: center; text-decoration: none; }
 .vuelto { font-weight: 700; min-height: 1.4em; }
 details.mas { border-top: 1px solid var(--linea); }
 details.mas > summary { min-height: 3rem; display: flex; align-items: center; font-weight: 650; color: var(--riel); }
