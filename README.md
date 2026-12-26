@@ -20,6 +20,8 @@ Los datos de las capturas son inventados.
 
 No emite boletas electrónicas ni reemplaza la contabilidad.
 
+Hay una página para clientes en `conoce.html`.
+
 ## Probarla
 
 Necesitas Python para levantar un servidor local:
@@ -66,4 +68,4 @@ El archivo "Ventas para Excel" se puede procesar con [consolidador-ventas](https
 
 ## Autor
 
-Rodrigo Hurtado Quispe, estudiante de Ingeniería Informática y de Sistemas en la UNSAAC, Cusco. Licencia MIT. La fuente Archivo tiene su propia licencia en `fuentes/`.
+Rodrigo Hurtado Quispe, estudiante de Ingeniería Informática y de Sistemas en la UNSAAC, Cusco. El código se puede leer, pero no usar comercialmente sin permiso (ver `LICENSE`). La fuente Archivo tiene su propia licencia en `fuentes/`.
