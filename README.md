@@ -20,17 +20,19 @@ Los datos de las capturas son inventados.
 
 No emite boletas electrónicas ni reemplaza la contabilidad.
 
-Hay una página para clientes en `conoce.html`.
+Página para clientes: [conoce Casera](https://martinhq30-hub.github.io/casera/conoce.html).
 
 ## Probarla
 
-Necesitas Python para levantar un servidor local:
+Ábrela en [martinhq30-hub.github.io/casera](https://martinhq30-hub.github.io/casera/) y toca "Probar con datos de ejemplo".
+
+Para correrla en tu PC, con Python:
 
 ```
 python -m http.server 8130
 ```
 
-Abre `http://localhost:8130` y toca "Probar con datos de ejemplo". No hay nada que instalar ni compilar.
+Después abre `http://localhost:8130`. No hay nada que instalar ni compilar.
 
 ## Cómo está hecha
 
