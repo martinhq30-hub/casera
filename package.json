@@ -1,0 +1,12 @@
+{
+  "name": "casera",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ventas y stock para bodegas, desde el celular y sin internet",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "python -m http.server 8130 --bind 127.0.0.1",
+    "test": "node --test"
+  }
+}
